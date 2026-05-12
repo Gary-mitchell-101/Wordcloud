@@ -134,15 +134,6 @@ button:active { transform: scale(0.98); }
   <div id="empty">Submitted words will appear here</div>
 </div>
 
-<div id="bottom">
-  <div id="qr-wrap"><canvas id="qr" width="120" height="120"></canvas></div>
-  <div>
-    <div id="share-info">Upload this file to <strong>tiiny.host</strong> to get a shareable URL. Students scan the QR or open the link — everyone on the same hosted page sees the same live cloud.</div>
-    <div id="share-url"></div>
-    <button id="clear-btn" onclick="clearAll()">Clear all words</button>
-  </div>
-</div>
-
 <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
 <script>
 const STORAGE_KEY = 'evalcloud-standalone-v1';
