@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>What is an evaluation? — Live Word Cloud</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  background: #ffffff;
+  color: #111;
+  padding: 1.5rem 1rem 2rem;
+  max-width: 720px;
+  margin: 0 auto;
+}
+h1 { font-size: 20px; font-weight: 500; margin-bottom: 4px; }
+.sub { font-size: 13px; color: #666; margin-bottom: 1.25rem; }
+#word-inputs { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
+#word-inputs input {
+  width: 100%;
+  font-size: 15px;
+  padding: 9px 12px;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  outline: none;
+  font-family: inherit;
+}
+#word-inputs input:focus { border-color: #534AB7; box-shadow: 0 0 0 3px rgba(83,74,183,0.12); }
+button {
+  font-size: 14px;
+  font-family: inherit;
+  padding: 9px 20px;
+  border: 1px solid #ccc;
+  border-radius: 8px;
+  background: #fff;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+button:hover { background: #f5f5f5; }
+button:active { transform: scale(0.98); }
+#submit-btn {
+  background: #534AB7;
+  color: #fff;
+  border-color: #534AB7;
+  margin-bottom: 8px;
+}
+#submit-btn:hover { background: #4540a0; }
+#msg { font-size: 13px; min-height: 20px; margin-bottom: 6px; color: #2d7a2d; }
+#msg.err { color: #c0392b; }
+#stats { font-size: 13px; color: #888; margin-bottom: 0.75rem; min-height: 18px; }
+#cloud-wrap {
+  position: relative;
+  width: 100%;
+  height: 360px;
+  border: 1px solid #e5e5e5;
+  border-radius: 12px;
+  background: #fff;
+  overflow: hidden;
+  margin-bottom: 1.25rem;
+}
+#empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  color: #bbb;
+  pointer-events: none;
+}
+.cw {
+  position: absolute;
+  font-weight: 500;
+  line-height: 1;
+  padding: 2px 5px;
+  border-radius: 4px;
+  cursor: default;
+  white-space: nowrap;
+  transform-origin: center;
+}
+.cw.entering {
+  animation: wordPop 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+}
+.cw.growing {
+  animation: wordGrow 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+}
+.cw.repositioning {
+  animation: wordFade 0.35s ease forwards;
+}
+@keyframes wordPop {
+  0%   { opacity: 0; transform: scale(0.2) rotate(-8deg); }
+  60%  { opacity: 1; transform: scale(1.15) rotate(2deg); }
+  100% { opacity: 1; transform: scale(1) rotate(0deg); }
+}
+@keyframes wordGrow {
+  0%   { transform: scale(1); }
+  50%  { transform: scale(1.3); }
+  100% { transform: scale(1); }
+}
+@keyframes wordFade {
+  0%   { opacity: 1; }
+  40%  { opacity: 0; }
+  100% { opacity: 1; }
+}
+#bottom { display: flex; gap: 1rem; align-items: flex-start; flex-wrap: wrap; margin-top: 0.5rem; }
+#qr-wrap {
+  border: 1px solid #e5e5e5;
+  border-radius: 12px;
+  padding: 10px;
+  background: #fff;
+  flex-shrink: 0;
+}
+#share-info { font-size: 13px; color: #666; line-height: 1.6; max-width: 340px; }
+#share-url { font-size: 11px; color: #aaa; word-break: break-all; margin-top: 6px; }
+#clear-btn { margin-top: 10px; font-size: 12px; color: #999; border-color: #e5e5e5; }
+</style>
+</head>
+<body>
+
+<h1>What is an evaluation?</h1>
+<p class="sub">Enter up to 3 words or short phrases — watch the cloud grow</p>
+
+<div id="word-inputs">
+  <input type="text" id="w1" placeholder="Word or phrase 1" maxlength="40" />
+  <input type="text" id="w2" placeholder="Word or phrase 2" maxlength="40" />
+  <input type="text" id="w3" placeholder="Word or phrase 3" maxlength="40" />
+</div>
+<button id="submit-btn" onclick="submitWords()">Submit</button>
+<div id="msg"></div>
+<div id="stats"></div>
+
+<div id="cloud-wrap">
+  <div id="empty">Submitted words will appear here</div>
+</div>
+
+<div id="bottom">
+  <div id="qr-wrap"><canvas id="qr" width="120" height="120"></canvas></div>
+  <div>
+    <div id="share-info">Upload this file to <strong>tiiny.host</strong> to get a shareable URL. Students scan the QR or open the link — everyone on the same hosted page sees the same live cloud.</div>
+    <div id="share-url"></div>
+    <button id="clear-btn" onclick="clearAll()">Clear all words</button>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+<script>
+const STORAGE_KEY = 'evalcloud-standalone-v1';
+const COLORS = ['#534AB7','#0F6E56','#185FA5','#993C1D','#854F0B','#3B6D11','#D85A30','#1D9E75','#A32D2D','#378ADD'];
+let localWords = [];
+let prevFreq = {};
+
+function clean(w) {
+  return w.trim().replace(/\s+/g,' ').toLowerCase().replace(/[^a-z0-9 \-]/g,'');
+}
+
+function saveLocal() {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(localWords)); } catch(e) {}
+}
+
+function loadLocal() {
+  try {
+    const d = localStorage.getItem(STORAGE_KEY);
+    localWords = d ? JSON.parse(d) : [];
+  } catch(e) { localWords = []; }
+}
+
+function submitWords() {
+  const vals = ['w1','w2','w3']
+    .map(id => clean(document.getElementById(id).value))
+    .filter(w => w.length > 0);
+  if (!vals.length) { showMsg('Please enter at least one word or phrase', true); return; }
+  const before = getFreqMap();
+  vals.forEach(w => localWords.push(w));
+  saveLocal();
+  ['w1','w2','w3'].forEach(id => document.getElementById(id).value = '');
+  showMsg('Added: ' + vals.join(' · '));
+  render('submit', before);
+  updateStats();
+}
+
+function clearAll() {
+  if (!confirm('Clear all words?')) return;
+  localWords = [];
+  prevFreq = {};
+  saveLocal();
+  render('init');
+  updateStats();
+}
+
+function showMsg(text, err) {
+  const el = document.getElementById('msg');
+  el.textContent = text;
+  el.className = err ? 'err' : '';
+  setTimeout(() => el.textContent = '', 3000);
+}
+
+function updateStats() {
+  const total = localWords.length;
+  const unique = new Set(localWords).size;
+  document.getElementById('stats').textContent = total
+    ? `${total} entr${total!==1?'ies':'y'} submitted · ${unique} unique` : '';
+}
+
+function getFreqMap() {
+  const f = {};
+  localWords.forEach(w => f[w] = (f[w]||0)+1);
+  return f;
+}
+
+function getFreqEntries() {
+  return Object.entries(getFreqMap()).sort((a,b) => b[1]-a[1]);
+}
+
+function overlaps(nx, ny, nw, nh, placed) {
+  for (const p of placed) {
+    if (nx < p.x+p.w+12 && nx+nw+12 > p.x && ny < p.y+p.h+8 && ny+nh+8 > p.y) return true;
+  }
+  return false;
+}
+
+function render(mode, beforeFreq) {
+  const wrap = document.getElementById('cloud-wrap');
+  const entries = getFreqEntries();
+  const curFreq = getFreqMap();
+  document.getElementById('empty').style.display = entries.length ? 'none' : 'flex';
+
+  if (!entries.length) {
+    wrap.querySelectorAll('.cw').forEach(e => e.remove());
+    return;
+  }
+
+  const W = wrap.clientWidth || 680;
+  const H = 360;
+  const maxF = entries[0][1];
+  const placed = [];
+  const existingEls = {};
+  wrap.querySelectorAll('.cw').forEach(el => { existingEls[el.dataset.word] = el; });
+  const newEls = {};
+
+  entries.forEach(([word, count], i) => {
+    const size = Math.round(13 + (count / maxF) * 30);
+    let el = existingEls[word];
+    const isNew = !el;
+    const grew = beforeFreq && beforeFreq[word] && curFreq[word] > beforeFreq[word];
+
+    if (isNew) {
+      el = document.createElement('span');
+      el.className = 'cw';
+      el.dataset.word = word;
+      wrap.appendChild(el);
+    }
+
+    el.textContent = word;
+    el.style.fontSize = size + 'px';
+    el.style.color = COLORS[i % COLORS.length];
+    el.style.whiteSpace = 'nowrap';
+    el.classList.remove('entering','growing','repositioning');
+    void el.offsetWidth;
+
+    const ew = el.offsetWidth, eh = el.offsetHeight;
+    let ok = false;
+
+    for (let t = 0; t < 800; t++) {
+      const angle = t * 0.43;
+      const r = t * 1.2;
+      const x = W/2 + r * Math.cos(angle) - ew/2;
+      const y = H/2 + r * Math.sin(angle) * 0.6 - eh/2;
+      if (x < 4 || y < 4 || x+ew > W-4 || y+eh > H-4) continue;
+      if (!overlaps(x, y, ew, eh, placed)) {
+        const prevLeft = el.style.left;
+        const prevTop = el.style.top;
+        el.style.left = x + 'px';
+        el.style.top = y + 'px';
+        placed.push({x, y, w:ew, h:eh});
+        ok = true;
+        if (isNew) {
+          el.classList.add('entering');
+        } else if (grew) {
+          el.classList.add('growing');
+        } else if (prevLeft !== x+'px' || prevTop !== y+'px') {
+          el.classList.add('repositioning');
+        }
+        break;
+      }
+    }
+
+    if (!ok) { el.remove(); return; }
+    newEls[word] = el;
+  });
+
+  Object.keys(existingEls).forEach(word => {
+    if (!newEls[word]) existingEls[word].remove();
+  });
+
+  prevFreq = {...curFreq};
+}
+
+['w1','w2','w3'].forEach(id => {
+  document.getElementById(id).addEventListener('keydown', e => {
+    if (e.key === 'Enter') submitWords();
+  });
+});
+
+function setupQR() {
+  const url = window.location.href;
+  document.getElementById('share-url').textContent = url;
+  try {
+    new QRCode(document.getElementById('qr'), {
+      text: url, width: 120, height: 120,
+      colorDark: '#111111', colorLight: '#ffffff',
+      correctLevel: QRCode.CorrectLevel.M
+    });
+  } catch(e) {}
+}
+
+loadLocal();
+prevFreq = getFreqMap();
+render('init');
+updateStats();
+setupQR();
+</script>
+</body>
+</html>
